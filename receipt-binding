@@ -1,0 +1,35 @@
+#!/bin/sh
+# Emits only a local, per-receipt binding. No keychain, network, or config writes.
+set +x
+set -eu
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+LC_ALL=C
+export PATH LC_ALL
+fail() { printf '%s\n' 'Cannot verify the local Mac and account for this receipt.' >&2; exit 1; }
+[ "$#" -eq 1 ] || fail
+valid_uuid() {
+  [ "${#1}" -eq 36 ] || return 1
+  case "$1" in *[!0-9a-fA-F-]*) return 1;; esac
+  printf '%s\n' "$1" | /usr/bin/grep -Eq '^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$' &&
+    [ "$1" != '00000000-0000-0000-0000-000000000000' ]
+}
+valid_uuid "$1" || fail
+nonce=$1
+[ "$(/usr/bin/uname -s)" = Darwin ] || fail
+uid=$(/usr/bin/id -u) || fail
+[ "$uid" != 0 ] && [ "$(/usr/bin/stat -f %u /dev/console)" = "$uid" ] || fail
+name=$(/usr/bin/id -un) || fail
+[ -n "$name" ] || fail
+
+# Filter inside the pipe. Never return, log or persist either original identifier.
+device=$(/usr/sbin/ioreg -rd1 -c IOPlatformExpertDevice 2>/dev/null |
+  /usr/bin/awk -F '"' '$2=="IOPlatformUUID" && NF==5 && $3==" = " {v=$4; n++} END {if(n!=1)exit 1;print tolower(v)}') || fail
+account=$(/usr/bin/dscl . -read "/Users/$name" GeneratedUID 2>/dev/null |
+  /usr/bin/awk '$1=="GeneratedUID:" && NF==2 {v=$2; n++} END {if(n!=1)exit 1;print tolower(v)}') || fail
+valid_uuid "$device" && valid_uuid "$account" || fail
+digest=$(printf '%s\n' 'mac-dev-baseline/public-v1/receipt-binding' "$nonce" "$device" "$account" |
+  /usr/bin/shasum -a 256) || fail
+unset device account
+digest=${digest%% *}
+printf '%s\n' "$digest" | /usr/bin/grep -Eq '^[0-9a-f]{64}$' || fail
+printf '%s\n' "$digest"

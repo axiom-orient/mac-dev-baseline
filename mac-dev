@@ -1,0 +1,64 @@
+#!/bin/sh
+# mac-dev-baseline public 1.0.0. No arguments = inspect; no installation/network/service controls.
+set -eu
+PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH
+kit=$(CDPATH= cd -- "$(dirname -- "$0")" && /bin/pwd -P)
+tools(){
+  printf 'macOS %s | %s\n' "$(/usr/bin/sw_vers -productVersion)" "$(/usr/bin/uname -m)"
+  active=$(/usr/bin/env -u DEVELOPER_DIR /usr/bin/xcode-select -p 2>/dev/null || :)
+  if [ -z "$active" ];then echo 'Xcode: no system developer directory selected.'
+  elif [ -x "$active/usr/bin/xcodebuild" ] && [ -f "$active/../Info.plist" ];then
+    version=$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "$active/../Info.plist" 2>/dev/null || :)
+    build=$(/usr/bin/plutil -extract ProductBuildVersion raw -o - "$active/../version.plist" 2>/dev/null || :)
+    printf 'Selected full Xcode: %s (%s)\n' "${version:-unknown version}" "${build:-unknown build}"
+    for sdk in MacOSX iPhoneOS;do
+      file="$active/Platforms/$sdk.platform/Developer/SDKs/$sdk.sdk/SDKSettings.plist"
+      v=$(/usr/bin/plutil -extract Version raw -o - "$file" 2>/dev/null || :)
+      printf '  %s SDK metadata: %s\n' "$sdk" "${v:-not confirmed}"
+    done
+  else echo 'A developer directory is selected (not a confirmed full Xcode).';fi
+  for p in /Applications/Xcode.app /Library/Developer/CommandLineTools /opt/homebrew/bin/brew /usr/local/bin/brew;do
+    if [ -e "$p" ];then printf 'present: %s\n' "$p";else printf 'absent:  %s\n' "$p";fi
+  done
+  ch=${CARGO_HOME:-"$HOME/.cargo"}
+  case "$ch" in /*) for tool in rustup rustc cargo;do
+    if [ -f "$ch/bin/$tool" ] && [ -x "$ch/bin/$tool" ];then printf 'Rust launcher: %s present\n' "$tool"
+    elif [ -x "/opt/homebrew/bin/$tool" ] || [ -x "/usr/local/bin/$tool" ];then printf 'Rust launcher: %s present in standard package path\n' "$tool"
+    else printf 'Rust launcher: %s not found in inspected locations\n' "$tool";fi
+  done;; *) echo 'Rust: relative CARGO_HOME not inspected.';; esac
+  echo 'Inventory only; no toolchain is invoked or installed, no build result is implied.'
+  /bin/df -h /System/Volumes/Data | /usr/bin/tail -1
+}
+browser(){
+  found=0
+  for parent in /Applications "$HOME/Applications"; do
+    [ ! -L "$parent" ] || continue
+    app="$parent/Google Chrome.app"; location="/Applications/Google Chrome.app"; [ "$parent" = /Applications ] || location='~/Applications/Google Chrome.app'
+    if [ -L "$app" ]; then printf 'Chrome link not followed: %s\n' "$location"; found=1; continue; fi
+    [ -d "$app" ] || continue
+    found=1; info="$app/Contents/Info.plist"
+    bid=$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$info" 2>/dev/null || :)
+    ver=$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "$info" 2>/dev/null || :)
+    if [ "$bid" = com.google.Chrome ] && printf '%s\n' "$ver" | /usr/bin/grep -Eq '^[0-9]+(\.[0-9]+){3}$'; then
+      printf 'Google Chrome %s: %s (read-only)\n' "$ver" "$location"
+    else printf 'Unidentified app at Chrome location (untouched): %s\n' "$location"; fi
+  done
+  [ "$found" -ne 0 ] || echo 'Google Chrome stable: not found in the standard application folders (not installing).'
+}
+usage(){
+  printf '%s\n' 'mac-dev [audit | plan | toolchain | browser | self-test | --version]' \
+    'mac-dev finder [audit | plan | apply | restore <finder3.ID>]' \
+    'mac-dev terminal [audit | presets | plan <stock-name> | apply <stock-name> | restore <theme3.ID>]'
+}
+case "${1:-audit}" in
+  audit) [ "$#" -le 1 ]; "$kit/mac-dev-setup.sh" audit; "$kit/terminal-theme.sh" audit; tools; browser;;
+  plan) [ "$#" -eq 1 ]; "$kit/mac-dev-setup.sh" plan; echo 'Terminal: no action selected. To preview one: ./mac-dev terminal plan Basic';;
+  toolchain) [ "$#" -eq 1 ]; tools;;
+  browser) [ "$#" -eq 1 ]; browser;;
+  self-test) [ "$#" -eq 1 ]; "$kit/mac-dev-setup.sh" self-test; "$kit/terminal-theme.sh" self-test;;
+  finder) shift; exec "$kit/mac-dev-setup.sh" "$@";;
+  terminal) shift; exec "$kit/terminal-theme.sh" "$@";;
+  -V|--version|version) [ "$#" -eq 1 ]; printf '%s\n' 'mac-dev-baseline 1.0.0';;
+  -h|--help|help) [ "$#" -eq 1 ]; usage;;
+  *) usage >&2;exit 2;;
+esac

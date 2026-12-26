@@ -1,0 +1,16 @@
+# This public distribution tracks only these original text sources. All other files,
+# including receipts, .terminal/.plist data, dotfiles, credentials, caches and archives, stay out.
+*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/NOTICE.md
+!/TESTING.md
+!/mac-dev
+!/mac-dev-setup.sh
+!/receipt-binding
+!/receipt-state.sh
+!/terminal-theme.sh
+!/terminal-preferences.js
+!/tests/
+!/tests/regression.sh
